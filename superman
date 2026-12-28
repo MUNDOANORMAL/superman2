@@ -1,1005 +1,179 @@
---[[
-=============================================================
-  ⚡ SUPERMAN SYSTEM - SCRIPT ÚNICO COMPLETO
-  Versão: 2.0 | Animações + UI + Poderes + Voo
-  Cole em: LocalScript em StarterPlayerScripts
-  OU execute via executor (funciona nos dois)
-=============================================================
-]]
-
 --=============================================================
--- SERVIÇOS
+-- HEAT VISION MELHORADO — Laser dos olhos com visual profissional
 --=============================================================
-local Players           = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService        = game:GetService("RunService")
-local UserInputService  = game:GetService("UserInputService")
-local TweenService      = game:GetService("TweenService")
-local Debris            = game:GetService("Debris")
-local Lighting          = game:GetService("Lighting")
+local heatVisionActive = false
+local heatVisionConn = nil
+local heatVisionParts = {}  -- rastreia todos os efeitos criados para limpeza
 
-local plr     = Players.LocalPlayer
-local char    = plr.Character or plr.CharacterAdded:Wait()
-local hrp     = char:WaitForChild("HumanoidRootPart")
-local hum     = char:WaitForChild("Humanoid")
-local cam     = workspace.CurrentCamera
-
---=============================================================
--- CONFIGURAÇÃO DE ANIMAÇÕES
--- Substitua pelos IDs das animações que VOCÊ uploadar.
--- (Se deixar vazio, o sistema funciona sem animação)
---=============================================================
-local ANIMS = {
-    Fly      = "",  -- animação de voo (estilo Superman)
-    Hover    = "",  -- animação de flutuar parado
-    Land     = "",  -- animação de pouso
-    Punch    = "",  -- animação de soco
-    Dash     = "",  -- animação de dash
-    HeatVision = "", -- animação de heat vision
-}
-
-local function loadAnim(id, parent)
-    if not id or id == "" then return nil end
-    local ok, anim = pcall(function()
-        local a = Instance.new("Animation")
-        a.AnimationId = id
-        return parent:LoadAnimation(a)
-    end)
-    if ok and anim then return anim end
-    return nil
-end
-
-local animTracks = {}
-local function playAnim(name, parent)
-    local id = ANIMS[name]
-    if not id or id == "" then return end
-    if not animTracks[name] then
-        animTracks[name] = loadAnim(id, parent or hum)
+local function cleanupHeatVision()
+    for _, p in ipairs(heatVisionParts) do
+        if p and p.Parent then p:Destroy() end
     end
-    if animTracks[name] then
-        animTracks[name]:Play()
-    end
-end
-local function stopAnim(name)
-    if animTracks[name] then animTracks[name]:Stop() end
+    heatVisionParts = {}
 end
 
---=============================================================
--- REMOTES (criados automaticamente se não existirem)
---=============================================================
-local Remotes = ReplicatedStorage:FindFirstChild("SupermanRemotes")
-if not Remotes then
-    Remotes = Instance.new("Folder")
-    Remotes.Name = "SupermanRemotes"
-    Remotes.Parent = ReplicatedStorage
-end
+local function createHeatBeam(origin, direction, length)
+    -- 1. Núcleo do laser (branco quente, fino)
+    local core = Instance.new("Part")
+    core.Anchored = true
+    core.CanCollide = false
+    core.Material = Enum.Material.Neon
+    core.Color = Color3.fromRGB(255, 255, 200)  -- branco quente
+    core.Size = Vector3.new(0.25, 0.25, length)
+    core.CFrame = CFrame.new(origin + direction * (length/2), origin + direction * length)
+    core.Parent = workspace
+    table.insert(heatVisionParts, core)
 
-local function ensureRemote(name)
-    local r = Remotes:FindFirstChild(name)
-    if not r then
-        r = Instance.new("RemoteEvent")
-        r.Name = name
-        r.Parent = Remotes
-    end
-    return r
-end
+    -- 2. Halo externo (vermelho, mais grosso, semitransparente)
+    local halo = Instance.new("Part")
+    halo.Anchored = true
+    halo.CanCollide = false
+    halo.Material = Enum.Material.Neon
+    halo.Color = Color3.fromRGB(255, 30, 30)
+    halo.Size = Vector3.new(0.9, 0.9, length)
+    halo.Transparency = 0.35
+    halo.CFrame = core.CFrame
+    halo.Parent = workspace
+    table.insert(heatVisionParts, halo)
 
-local RE_Request = ensureRemote("PowerRequest")
-local RE_Effect  = ensureRemote("PowerEffect")
-
---=============================================================
--- SERVIDOR EMBUTIDO (criado em runtime — só funciona em Studio/Play)
---=============================================================
-local ServerScriptService = game:GetService("ServerScriptService")
-if RunService:IsServer() == false and ServerScriptService then
-    if not ServerScriptService:FindFirstChild("SupermanServer") then
-        local s = Instance.new("Script")
-        s.Name = "SupermanServer"
-        s.Source = [[
-            local RS = game:GetService("ReplicatedStorage")
-            local Players = game:GetService("Players")
-            local Remotes = RS:WaitForChild("SupermanRemotes")
-            local Request = Remotes:WaitForChild("PowerRequest")
-            local Effect  = Remotes:WaitForChild("PowerEffect")
-            local AUTHORIZED = {}
-            local function isAuth(p) return next(AUTHORIZED) == nil or AUTHORIZED[p.UserId] end
-            local cd = {}
-            local function canUse(p, k, t)
-                local n = tick(); cd[p] = cd[p] or {}
-                if cd[p][k] and n - cd[p][k] < t then return false end
-                cd[p][k] = n; return true
-            end
-            Request.OnServerEvent:Connect(function(plr, power, data)
-                if not isAuth(plr) then return end
-                local c = plr.Character; if not c then return end
-                local h = c:FindFirstChildOfClass("Humanoid")
-                local r = c:FindFirstChild("HumanoidRootPart")
-                if not h or not r or h.Health <= 0 then return end
-
-                if power == "HeatVision" then
-                    if not canUse(plr, "HV", 0.15) then return end
-                    local origin = r.Position + Vector3.new(0,1,0)
-                    local dir = data and data.Direction or r.CFrame.LookVector
-                    local rp = RaycastParams.new()
-                    rp.FilterDescendantsInstances = {c}
-                    rp.FilterType = Enum.RaycastFilterType.Exclude
-                    local hit = workspace:Raycast(origin, dir.Unit*600, rp)
-                    if hit then
-                        local m = hit.Instance:FindFirstAncestorOfClass("Model")
-                        local v = m and Players:GetPlayerFromCharacter(m)
-                        if v and v.Character then
-                            local vh = v.Character:FindFirstChildOfClass("Humanoid")
-                            if vh then vh:TakeDamage(12) end
-                        end
-                    end
-                    Effect:FireAllClients("HeatVision", plr, {Origin=origin, Direction=dir})
-                elseif power == "Landing" then
-                    if not canUse(plr, "Land", 1) then return end
-                    local pos = r.Position
-                    for _, p in ipairs(Players:GetPlayers()) do
-                        if p ~= plr and p.Character then
-                            local pr = p.Character:FindFirstChild("HumanoidRootPart")
-                            local ph = p.Character:FindFirstChildOfClass("Humanoid")
-                            if pr and ph and (pr.Position-pos).Magnitude < 28 then
-                                ph:TakeDamage(25)
-                            end
-                        end
-                    end
-                    Effect:FireAllClients("Landing", plr, {Position=pos})
-                elseif power == "Punch" then
-                    if not canUse(plr, "Punch", 0.6) then return end
-                    local dir = data and data.Direction or r.CFrame.LookVector
-                    local rp = RaycastParams.new()
-                    rp.FilterDescendantsInstances = {c}
-                    rp.FilterType = Enum.RaycastFilterType.Exclude
-                    local hit = workspace:Raycast(r.Position, dir.Unit*12, rp)
-                    if hit then
-                        local m = hit.Instance:FindFirstAncestorOfClass("Model")
-                        local v = m and Players:GetPlayerFromCharacter(m)
-                        if v and v.Character then
-                            local vr = v.Character:FindFirstChild("HumanoidRootPart")
-                            local vh = v.Character:FindFirstChildOfClass("Humanoid")
-                            if vr and vh then
-                                vh:TakeDamage(35)
-                                vr.AssemblyLinearVelocity = dir.Unit*120 + Vector3.new(0,40,0)
-                            end
-                        end
-                    end
-                    Effect:FireAllClients("Punch", plr, {Direction=dir})
-                elseif power == "Explosion" then
-                    if not canUse(plr, "Exp", 5) then return end
-                    local pos = r.Position
-                    for _, p in ipairs(Players:GetPlayers()) do
-                        if p ~= plr and p.Character then
-                            local pr = p.Character:FindFirstChild("HumanoidRootPart")
-                            local ph = p.Character:FindFirstChildOfClass("Humanoid")
-                            if pr and ph and (pr.Position-pos).Magnitude < 40 then
-                                ph:TakeDamage(45)
-                                pr.AssemblyLinearVelocity = (pr.Position-pos).Unit*150
-                            end
-                        end
-                    end
-                    Effect:FireAllClients("Explosion", plr, {Position=pos})
-                end
-            end)
-            Players.PlayerRemoving:Connect(function(p) cd[p] = nil end)
-        ]]
-        s.Parent = ServerScriptService
-    end
-end
-
---=============================================================
--- ESTADO GLOBAL
---=============================================================
-local S = {
-    Fly = false, FlySpeed = 65, FlyBoost = 2,
-    HeatVision = false,
-    Aura = false,
-    SuperSpeed = false,
-    GodMode = false,
-    NoClip = false,
-    InfiniteJump = false,
-    FOV = 70,
-}
-
-local conns = {}
-local function addConn(c) table.insert(conns, c) return c end
-
---=============================================================
--- UI — DESIGN PROFISSIONAL AZUL/VERMELHO/BRANCO
---=============================================================
-local gui = Instance.new("ScreenGui")
-gui.Name = "SupermanUI"
-gui.ResetOnSpawn = false
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.Parent = plr:WaitForChild("PlayerGui")
-
--- Botão flutuante (quando minimizado)
-local floatBtn = Instance.new("TextButton")
-floatBtn.Size = UDim2.new(0, 62, 0, 62)
-floatBtn.Position = UDim2.new(0, 20, 0, 20)
-floatBtn.BackgroundColor3 = Color3.fromRGB(200, 40, 40)
-floatBtn.Text = "⚡"
-floatBtn.TextColor3 = Color3.new(1,1,1)
-floatBtn.Font = Enum.Font.GothamBold
-floatBtn.TextSize = 28
-floatBtn.BorderSizePixel = 0
-floatBtn.Visible = false
-floatBtn.Parent = gui
-local fc = Instance.new("UICorner") fc.CornerRadius = UDim.new(1,0) fc.Parent = floatBtn
-local fst = Instance.new("UIStroke")
-fst.Color = Color3.fromRGB(30, 144, 255)
-fst.Thickness = 2.5
-fst.Parent = floatBtn
-
--- Frame principal
-local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 360, 0, 540)
-main.Position = UDim2.new(0, 20, 0.5, -270)
-main.BackgroundColor3 = Color3.fromRGB(10, 14, 26)
-main.BorderSizePixel = 0
-main.Parent = gui
-
-local mc = Instance.new("UICorner") mc.CornerRadius = UDim.new(0, 16) mc.Parent = main
-local ms = Instance.new("UIStroke")
-ms.Color = Color3.fromRGB(30, 144, 255)
-ms.Thickness = 2
-ms.Parent = main
-
--- Header
-local header = Instance.new("Frame")
-header.Size = UDim2.new(1, 0, 0, 56)
-header.BackgroundColor3 = Color3.fromRGB(18, 24, 44)
-header.BorderSizePixel = 0
-header.Parent = main
-local hc = Instance.new("UICorner") hc.CornerRadius = UDim.new(0, 16) hc.Parent = header
-
--- Barra decorativa vermelha no topo
-local topBar = Instance.new("Frame")
-topBar.Size = UDim2.new(1, -24, 0, 3)
-topBar.Position = UDim2.new(0, 12, 0, 8)
-topBar.BackgroundColor3 = Color3.fromRGB(200, 40, 40)
-topBar.BorderSizePixel = 0
-topBar.Parent = header
-local tbc = Instance.new("UICorner") tbc.CornerRadius = UDim.new(1,0) tbc.Parent = topBar
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -100, 1, 0)
-title.Position = UDim2.new(0, 16, 0, 4)
-title.BackgroundTransparency = 1
-title.Text = "⚡ SUPERMAN SYSTEM"
-title.TextColor3 = Color3.fromRGB(230, 240, 255)
-title.Font = Enum.Font.GothamBlack
-title.TextSize = 16
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = header
-
-local subtitle = Instance.new("TextLabel")
-subtitle.Size = UDim2.new(1, -100, 0, 14)
-subtitle.Position = UDim2.new(0, 16, 0, 38)
-subtitle.BackgroundTransparency = 1
-subtitle.Text = "v2.0 • God Mode Menu"
-subtitle.TextColor3 = Color3.fromRGB(120, 140, 180)
-subtitle.Font = Enum.Font.Gotham
-subtitle.TextSize = 10
-subtitle.TextXAlignment = Enum.TextXAlignment.Left
-subtitle.Parent = header
-
--- Botão minimizar
-local minBtn = Instance.new("TextButton")
-minBtn.Size = UDim2.new(0, 32, 0, 32)
-minBtn.Position = UDim2.new(1, -84, 0, 12)
-minBtn.BackgroundColor3 = Color3.fromRGB(30, 144, 255)
-minBtn.Text = "—"
-minBtn.TextColor3 = Color3.new(1,1,1)
-minBtn.Font = Enum.Font.GothamBold
-minBtn.TextSize = 16
-minBtn.BorderSizePixel = 0
-minBtn.Parent = header
-local minc = Instance.new("UICorner") minc.CornerRadius = UDim.new(0, 8) minc.Parent = minBtn
-
--- Botão fechar (minimiza pra float)
-local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.new(0, 32, 0, 32)
-closeBtn.Position = UDim2.new(1, -46, 0, 12)
-closeBtn.BackgroundColor3 = Color3.fromRGB(200, 40, 40)
-closeBtn.Text = "✕"
-closeBtn.TextColor3 = Color3.new(1,1,1)
-closeBtn.Font = Enum.Font.GothamBold
-closeBtn.TextSize = 14
-closeBtn.BorderSizePixel = 0
-closeBtn.Parent = header
-local cc = Instance.new("UICorner") cc.CornerRadius = UDim.new(0, 8) cc.Parent = closeBtn
-
--- Scroll
-local scroll = Instance.new("ScrollingFrame")
-scroll.Size = UDim2.new(1, -20, 1, -70)
-scroll.Position = UDim2.new(0, 10, 0, 64)
-scroll.BackgroundTransparency = 1
-scroll.BorderSizePixel = 0
-scroll.ScrollBarThickness = 4
-scroll.ScrollBarImageColor3 = Color3.fromRGB(30, 144, 255)
-scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-scroll.Parent = main
-
-local list = Instance.new("UIListLayout")
-list.Padding = UDim.new(0, 6)
-list.SortOrder = Enum.SortOrder.LayoutOrder
-list.Parent = scroll
-
--- Drag
-local dragging, dragStart, startPos
-header.InputBegan:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1 then
-        dragging = true
-        dragStart = i.Position
-        startPos = main.Position
-        i.Changed:Connect(function()
-            if i.UserInputState == Enum.UserInputState.End then dragging = false end
-        end)
-    end
-end)
-UserInputService.InputChanged:Connect(function(i)
-    if dragging and i.UserInputType == Enum.UserInputType.MouseMovement then
-        local d = i.Position - dragStart
-        main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X,
-                                  startPos.Y.Scale, startPos.Y.Offset + d.Y)
-    end
-end)
-
--- Minimizar / Fechar
-local minimized = false
-local function setMin(v)
-    minimized = v
-    main.Visible = not v
-    floatBtn.Visible = v
-end
-minBtn.MouseButton1Click:Connect(function() setMin(true) end)
-closeBtn.MouseButton1Click:Connect(function() setMin(true) end)
-floatBtn.MouseButton1Click:Connect(function() setMin(false) end)
-
--- Helper: Toggle com animação suave
-local function makeToggle(text, color, getter, setter)
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, 50)
-    row.BackgroundColor3 = Color3.fromRGB(18, 24, 44)
-    row.BorderSizePixel = 0
-    row.Parent = scroll
-
-    local rc = Instance.new("UICorner") rc.CornerRadius = UDim.new(0, 10) rc.Parent = row
-    local rs = Instance.new("UIStroke")
-    rs.Color = color
-    rs.Thickness = 1.2
-    rs.Transparency = 0.4
-    rs.Parent = row
-
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -80, 1, 0)
-    lbl.Position = UDim2.new(0, 14, 0, 0)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = text
-    lbl.TextColor3 = Color3.fromRGB(230, 240, 255)
-    lbl.Font = Enum.Font.GothamSemibold
-    lbl.TextSize = 14
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Parent = row
-
-    local sw = Instance.new("TextButton")
-    sw.Size = UDim2.new(0, 48, 0, 26)
-    sw.Position = UDim2.new(1, -60, 0.5, -13)
-    sw.BackgroundColor3 = Color3.fromRGB(40, 50, 70)
-    sw.Text = ""
-    sw.AutoButtonColor = false
-    sw.BorderSizePixel = 0
-    sw.Parent = row
-    local swc = Instance.new("UICorner") swc.CornerRadius = UDim.new(1,0) swc.Parent = sw
-
-    local knob = Instance.new("Frame")
-    knob.Size = UDim2.new(0, 22, 0, 22)
-    knob.Position = UDim2.new(0, 2, 0.5, -11)
-    knob.BackgroundColor3 = Color3.fromRGB(230, 240, 255)
-    knob.BorderSizePixel = 0
-    knob.Parent = sw
-    local kc = Instance.new("UICorner") kc.CornerRadius = UDim.new(1,0) kc.Parent = knob
-
-    local function refresh()
-        local on = getter()
-        TweenService:Create(sw, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-            BackgroundColor3 = on and color or Color3.fromRGB(40, 50, 70)
-        }):Play()
-        TweenService:Create(knob, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-            Position = on and UDim2.new(1, -24, 0.5, -11) or UDim2.new(0, 2, 0.5, -11)
-        }):Play()
-        TweenService:Create(rs, TweenInfo.new(0.2), {
-            Transparency = on and 0 or 0.4
-        }):Play()
-    end
-
-    sw.MouseButton1Click:Connect(function()
-        setter(not getter())
-        refresh()
-    end)
-    refresh()
-    return row, refresh
-end
-
--- Helper: Slider
-local function makeSlider(text, color, min, max, getter, setter)
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, 60)
-    row.BackgroundColor3 = Color3.fromRGB(18, 24, 44)
-    row.BorderSizePixel = 0
-    row.Parent = scroll
-    local rc = Instance.new("UICorner") rc.CornerRadius = UDim.new(0, 10) rc.Parent = row
-    local rs = Instance.new("UIStroke") rs.Color = color rs.Thickness = 1.2 rs.Transparency = 0.4 rs.Parent = row
-
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -70, 0, 22)
-    lbl.Position = UDim2.new(0, 14, 0, 6)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = text
-    lbl.TextColor3 = Color3.fromRGB(230, 240, 255)
-    lbl.Font = Enum.Font.GothamSemibold
-    lbl.TextSize = 13
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Parent = row
-
-    local val = Instance.new("TextLabel")
-    val.Size = UDim2.new(0, 50, 0, 22)
-    val.Position = UDim2.new(1, -60, 0, 6)
-    val.BackgroundTransparency = 1
-    val.Text = tostring(getter())
-    val.TextColor3 = color
-    val.Font = Enum.Font.GothamBold
-    val.TextSize = 13
-    val.TextXAlignment = Enum.TextXAlignment.Right
-    val.Parent = row
-
-    local bar = Instance.new("Frame")
-    bar.Size = UDim2.new(1, -28, 0, 6)
-    bar.Position = UDim2.new(0, 14, 0, 38)
-    bar.BackgroundColor3 = Color3.fromRGB(40, 50, 70)
-    bar.BorderSizePixel = 0
-    bar.Parent = row
-    local bc = Instance.new("UICorner") bc.CornerRadius = UDim.new(1,0) bc.Parent = bar
-
-    local fill = Instance.new("Frame")
-    fill.Size = UDim2.new((getter()-min)/(max-min), 0, 1, 0)
-    fill.BackgroundColor3 = color
-    fill.BorderSizePixel = 0
-    fill.Parent = bar
-    local fc2 = Instance.new("UICorner") fc2.CornerRadius = UDim.new(1,0) fc2.Parent = fill
-
-    local dragging2 = false
-    local function setX(x)
-        local rel = math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
-        local v = math.floor(min + rel*(max-min) + 0.5)
-        setter(v)
-        val.Text = tostring(v)
-        fill.Size = UDim2.new(rel, 0, 1, 0)
-    end
-    bar.InputBegan:Connect(function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1 then
-            dragging2 = true
-            setX(i.Position.X)
-        end
-    end)
-    UserInputService.InputEnded:Connect(function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging2 = false end
-    end)
-    UserInputService.InputChanged:Connect(function(i)
-        if dragging2 and i.UserInputType == Enum.UserInputType.MouseMovement then
-            setX(i.Position.X)
-        end
-    end)
-    return row
-end
-
--- Helper: Botão de ação
-local function makeAction(text, color, callback)
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(1, 0, 0, 44)
-    btn.BackgroundColor3 = Color3.fromRGB(18, 24, 44)
-    btn.Text = text
-    btn.TextColor3 = Color3.fromRGB(230, 240, 255)
-    btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 14
-    btn.BorderSizePixel = 0
-    btn.AutoButtonColor = false
-    btn.Parent = scroll
-    local bc = Instance.new("UICorner") bc.CornerRadius = UDim.new(0, 10) bc.Parent = btn
-    local bs = Instance.new("UIStroke") bs.Color = color bs.Thickness = 1.5 bs.Transparency = 0.3 bs.Parent = btn
-
-    btn.MouseEnter:Connect(function()
-        TweenService:Create(btn, TweenInfo.new(0.15), {
-            BackgroundColor3 = Color3.fromRGB(35, 50, 80)
-        }):Play()
-        TweenService:Create(bs, TweenInfo.new(0.15), { Transparency = 0 }):Play()
-    end)
-    btn.MouseLeave:Connect(function()
-        TweenService:Create(btn, TweenInfo.new(0.15), {
-            BackgroundColor3 = Color3.fromRGB(18, 24, 44)
-        }):Play()
-        TweenService:Create(bs, TweenInfo.new(0.15), { Transparency = 0.3 }):Play()
-    end)
-    btn.MouseButton1Click:Connect(callback)
-    return btn
-end
-
--- Helper: Categoria (título de seção)
-local function makeCategory(text, color)
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, 0, 0, 30)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = "  ◆ " .. text
-    lbl.TextColor3 = color
-    lbl.Font = Enum.Font.GothamBlack
-    lbl.TextSize = 12
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Parent = scroll
-    return lbl
-end
-
---=============================================================
--- SISTEMA DE VOO COM ANIMAÇÃO
---=============================================================
-local flyBV, flyBG, flyPart
-local function startFly()
-    if S.Fly then return end
-    S.Fly = true
-    hum.PlatformStand = true
-    playAnim("Fly", hum)
-
-    flyBV = Instance.new("BodyVelocity")
-    flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-    flyBV.P = 1e4
-    flyBV.Parent = hrp
-
-    flyBG = Instance.new("BodyGyro")
-    flyBG.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
-    flyBG.P = 1e4
-    flyBG.Parent = hrp
-
-    flyPart = Instance.new("ParticleEmitter")
-    flyPart.Rate = 60
-    flyPart.Lifetime = NumberRange.new(0.4, 0.8)
-    flyPart.Speed = NumberRange.new(6, 12)
-    flyPart.SpreadAngle = Vector2.new(180, 180)
-    flyPart.Size = NumberSequence.new(0.5, 0)
-    flyPart.Color = ColorSequence.new(Color3.fromRGB(120, 200, 255))
-    flyPart.Transparency = NumberSequence.new(0.2, 1)
-    flyPart.LightEmission = 1
-    flyPart.Parent = hrp
-
-    -- Luz azul no corpo
+    -- 3. Brilho central (luz pontual)
     local light = Instance.new("PointLight")
-    light.Name = "FlyLight"
-    light.Color = Color3.fromRGB(120, 200, 255)
-    light.Brightness = 3
-    light.Range = 12
-    light.Parent = hrp
+    light.Color = Color3.fromRGB(255, 60, 60)
+    light.Brightness = 12
+    light.Range = 22
+    light.Parent = core
 
-    addConn(RunService.RenderStepped:Connect(function()
-        if not S.Fly or not flyBV or not flyBG then return end
-        local mv = Vector3.new()
-        local spd = S.FlySpeed
+    -- 4. Rastro de partículas (faíscas ao longo do feixe)
+    local sparks = Instance.new("ParticleEmitter")
+    sparks.Rate = 80
+    sparks.Lifetime = NumberRange.new(0.15, 0.35)
+    sparks.Speed = NumberRange.new(8, 18)
+    sparks.SpreadAngle = Vector2.new(180, 180)
+    sparks.Size = NumberSequence.new(0.35, 0)
+    sparks.Color = ColorSequence.new(Color3.fromRGB(255, 150, 80))
+    sparks.Transparency = NumberSequence.new(0.1, 1)
+    sparks.LightEmission = 1
+    sparks.Parent = core
 
-        if UserInputService:IsKeyDown(Enum.KeyCode.W) then mv += cam.CFrame.LookVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.S) then mv -= cam.CFrame.LookVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.A) then mv -= cam.CFrame.RightVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.D) then mv += cam.CFrame.RightVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then mv += Vector3.new(0,1,0) end
-        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then mv -= Vector3.new(0,1,0) end
-        if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then spd = spd * S.FlyBoost end
+    -- 5. Limpeza após 0.1 segundos
+    Debris:AddItem(core, 0.1)
+    Debris:AddItem(halo, 0.1)
 
-        flyBV.Velocity = mv.Magnitude > 0 and mv.Unit * spd or Vector3.zero
-        flyBG.CFrame = CFrame.new(Vector3.zero, cam.CFrame.LookVector)
-    end))
-end
-
-local function stopFly()
-    if not S.Fly then return end
-    S.Fly = false
-    hum.PlatformStand = false
-    stopAnim("Fly")
-    if flyBV then flyBV:Destroy() flyBV = nil end
-    if flyBG then flyBG:Destroy() flyBG = nil end
-    if flyPart then flyPart:Destroy() flyPart = nil end
-    local l = hrp:FindFirstChild("FlyLight")
-    if l then l:Destroy() end
-end
-
---=============================================================
--- HEAT VISION
---=============================================================
-local function fireBeam()
-    local origin = hrp.Position + Vector3.new(0, 1, 0)
-    local dir = cam.CFrame.LookVector.Unit
-    RE_Request:FireServer("HeatVision", {Direction = dir})
-
-    -- Laser visual
-    local beam = Instance.new("Part")
-    beam.Anchored = true
-    beam.CanCollide = false
-    beam.Material = Enum.Material.Neon
-    beam.Color = Color3.fromRGB(255, 40, 40)
-    beam.Size = Vector3.new(0.5, 0.5, 250)
-    beam.CFrame = CFrame.new(origin + dir*125, origin + dir*250)
-    beam.Parent = workspace
-    Debris:AddItem(beam, 0.12)
-
-    local pl = Instance.new("PointLight")
-    pl.Color = Color3.fromRGB(255, 60, 60)
-    pl.Brightness = 8
-    pl.Range = 18
-    pl.Parent = beam
-
-    -- Faíscas no impacto
-    local rp = RaycastParams.new()
-    rp.FilterDescendantsInstances = {char}
-    rp.FilterType = Enum.RaycastFilterType.Exclude
-    local hit = workspace:Raycast(origin, dir*600, rp)
-    if hit then
-        local spark = Instance.new("Part")
-        spark.Anchored = true
-        spark.CanCollide = false
-        spark.Material = Enum.Material.Neon
-        spark.Color = Color3.fromRGB(255, 120, 120)
-        spark.Size = Vector3.new(2.5, 2.5, 2.5)
-        spark.Shape = Enum.PartType.Ball
-        spark.CFrame = CFrame.new(hit.Position)
-        spark.Parent = workspace
-        TweenService:Create(spark, TweenInfo.new(0.3), {
-            Size = Vector3.new(0.1,0.1,0.1), Transparency = 1
-        }):Play()
-        Debris:AddItem(spark, 0.4)
-    end
-end
-
-local function startHV()
-    if S.HeatVision then return end
-    S.HeatVision = true
-    playAnim("HeatVision", hum)
-    task.spawn(function()
-        while S.HeatVision do
-            fireBeam()
-            task.wait(0.12)
+    -- Remove da tabela de rastreamento após limpeza
+    task.delay(0.15, function()
+        for i = #heatVisionParts, 1, -1 do
+            local p = heatVisionParts[i]
+            if p and not p.Parent then
+                table.remove(heatVisionParts, i)
+            end
         end
     end)
 end
-local function stopHV()
-    S.HeatVision = false
+
+local function createImpactEffect(hitPosition, hitNormal)
+    -- 1. Explosão de faíscas no ponto de impacto
+    local impact = Instance.new("Part")
+    impact.Anchored = true
+    impact.CanCollide = false
+    impact.Material = Enum.Material.Neon
+    impact.Color = Color3.fromRGB(255, 200, 100)
+    impact.Size = Vector3.new(3, 3, 3)
+    impact.Shape = Enum.PartType.Ball
+    impact.CFrame = CFrame.new(hitPosition)
+    impact.Transparency = 0.2
+    impact.Parent = workspace
+
+    -- Expansão e desaparecimento
+    TweenService:Create(impact, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        Size = Vector3.new(0.1, 0.1, 0.1),
+        Transparency = 1
+    }):Play()
+    Debris:AddItem(impact, 0.4)
+
+    -- 2. Partículas de faíscas voando
+    local sparkPart = Instance.new("Part")
+    sparkPart.Anchored = true
+    sparkPart.CanCollide = false
+    sparkPart.Size = Vector3.new(0.2, 0.2, 0.2)
+    sparkPart.Transparency = 1
+    sparkPart.CFrame = CFrame.new(hitPosition)
+    sparkPart.Parent = workspace
+
+    local emitter = Instance.new("ParticleEmitter")
+    emitter.Rate = 0
+    emitter.Lifetime = NumberRange.new(0.3, 0.6)
+    emitter.Speed = NumberRange.new(10, 25)
+    emitter.SpreadAngle = Vector2.new(180, 180)
+    emitter.Size = NumberSequence.new(0.4, 0)
+    emitter.Color = ColorSequence.new(Color3.fromRGB(255, 180, 80))
+    emitter.Transparency = NumberSequence.new(0, 1)
+    emitter.LightEmission = 1
+    emitter.Parent = sparkPart
+    emitter:Emit(25)
+    Debris:AddItem(sparkPart, 0.8)
+
+    -- 3. Luz de impacto
+    local light = Instance.new("PointLight")
+    light.Color = Color3.fromRGB(255, 100, 50)
+    light.Brightness = 10
+    light.Range = 15
+    light.Parent = impact
+end
+
+local function fireHeatVisionTick()
+    local camera = workspace.CurrentCamera
+    local origin = hrp.Position + Vector3.new(0, 1, 0)  -- origem no peito/cabeça
+    local direction = camera.CFrame.LookVector.Unit
+
+    -- Raycast para detectar colisão
+    local rayParams = RaycastParams.new()
+    rayParams.FilterDescendantsInstances = {char}
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    local result = workspace:Raycast(origin, direction * 600, rayParams)
+
+    local beamLength = result and (result.Position - origin).Magnitude or 600
+
+    -- Cria o feixe visual
+    createHeatBeam(origin, direction, beamLength)
+
+    -- Se atingiu algo, cria efeito de impacto
+    if result then
+        createImpactEffect(result.Position, result.Normal)
+
+        -- Dano no servidor (enviado via RemoteEvent)
+        RE_Request:FireServer("HeatVision", {
+            Direction = direction,
+            Origin = origin
+        })
+    else
+        -- Mesmo sem atingir, envia para o servidor (para consistência)
+        RE_Request:FireServer("HeatVision", {
+            Direction = direction,
+            Origin = origin
+        })
+    end
+end
+
+local function startHeatVision()
+    if heatVisionActive then return end
+    heatVisionActive = true
+    playAnim("HeatVision", hum)
+
+    -- Loop de disparo a cada 0.1 segundos
+    heatVisionConn = task.spawn(function()
+        while heatVisionActive do
+            fireHeatVisionTick()
+            task.wait(0.1)
+        end
+    end)
+end
+
+local function stopHeatVision()
+    heatVisionActive = false
+    if heatVisionConn then
+        task.cancel(heatVisionConn)
+        heatVisionConn = nil
+    end
     stopAnim("HeatVision")
+    cleanupHeatVision()
 end
-
---=============================================================
--- AURA
---=============================================================
-local auraEmitter
-local function startAura()
-    if S.Aura then return end
-    S.Aura = true
-    auraEmitter = Instance.new("ParticleEmitter")
-    auraEmitter.Rate = 120
-    auraEmitter.Lifetime = NumberRange.new(0.5, 1)
-    auraEmitter.Speed = NumberRange.new(2, 6)
-    auraEmitter.SpreadAngle = Vector2.new(180, 180)
-    auraEmitter.Size = NumberSequence.new(1.4, 0)
-    auraEmitter.Color = ColorSequence.new(Color3.fromRGB(255, 80, 80))
-    auraEmitter.Transparency = NumberSequence.new(0.2, 1)
-    auraEmitter.LightEmission = 1
-    auraEmitter.Parent = hrp
-
-    local l = Instance.new("PointLight")
-    l.Name = "AuraLight"
-    l.Color = Color3.fromRGB(255, 100, 100)
-    l.Brightness = 4
-    l.Range = 14
-    l.Parent = hrp
-end
-local function stopAura()
-    S.Aura = false
-    if auraEmitter then auraEmitter:Destroy() auraEmitter = nil end
-    local l = hrp:FindFirstChild("AuraLight")
-    if l then l:Destroy() end
-end
-
---=============================================================
--- SUPER VELOCIDADE
---=============================================================
-local function setSpeed(on)
-    S.SuperSpeed = on
-    hum.WalkSpeed = on and 100 or 16
-    if on then
-        local trail = Instance.new("Trail")
-        trail.Name = "SpeedTrail"
-        trail.Attachment0 = hrp:FindFirstChild("LeftFoot") or hrp:WaitForChild("RootAttachment")
-        trail.Attachment1 = hrp:FindFirstChild("RightFoot") or hrp:WaitForChild("RootAttachment")
-        trail.Color = ColorSequence.new(Color3.fromRGB(120, 200, 255))
-        trail.Lifetime = 0.3
-        trail.Parent = hrp
-    else
-        local t = hrp:FindFirstChild("SpeedTrail")
-        if t then t:Destroy() end
-    end
-end
-
---=============================================================
--- SUPER PULO
---=============================================================
-local function doSuperJump()
-    hrp.AssemblyLinearVelocity = Vector3.new(
-        hrp.AssemblyLinearVelocity.X, 260, hrp.AssemblyLinearVelocity.Z)
-    -- Efeito visual
-    local ring = Instance.new("Part")
-    ring.Anchored = true
-    ring.CanCollide = false
-    ring.Material = Enum.Material.Neon
-    ring.Color = Color3.fromRGB(120, 200, 255)
-    ring.Size = Vector3.new(2, 0.2, 2)
-    ring.CFrame = CFrame.new(hrp.Position - Vector3.new(0, 3, 0))
-    ring.Parent = workspace
-    TweenService:Create(ring, TweenInfo.new(0.4), {
-        Size = Vector3.new(20, 0.2, 20), Transparency = 1
-    }):Play()
-    Debris:AddItem(ring, 0.5)
-end
-
---=============================================================
--- SOCO PODEROSO
---=============================================================
-local function doPunch()
-    playAnim("Punch", hum)
-    local dir = cam.CFrame.LookVector.Unit
-    RE_Request:FireServer("Punch", {Direction = dir})
-    -- Impacto visual
-    local hit = Instance.new("Part")
-    hit.Anchored = true
-    hit.CanCollide = false
-    hit.Material = Enum.Material.Neon
-    hit.Color = Color3.fromRGB(255, 200, 100)
-    hit.Size = Vector3.new(1, 1, 1)
-    hit.Shape = Enum.PartType.Ball
-    hit.CFrame = CFrame.new(hrp.Position + dir*6)
-    hit.Parent = workspace
-    TweenService:Create(hit, TweenInfo.new(0.25), {
-        Size = Vector3.new(0.1,0.1,0.1), Transparency = 1
-    }):Play()
-    Debris:AddItem(hit, 0.3)
-end
-
---=============================================================
--- DASH SUPERSÔNICO
---=============================================================
-local function doDash()
-    playAnim("Dash", hum)
-    local dir = cam.CFrame.LookVector.Unit
-    hrp.AssemblyLinearVelocity = dir * 280
-    local trail = Instance.new("Part")
-    trail.Anchored = true
-    trail.CanCollide = false
-    trail.Material = Enum.Material.Neon
-    trail.Color = Color3.fromRGB(120, 200, 255)
-    trail.Size = Vector3.new(1, 1, 8)
-    trail.CFrame = CFrame.new(hrp.Position)
-    trail.Parent = workspace
-    TweenService:Create(trail, TweenInfo.new(0.4), { Transparency = 1 }):Play()
-    Debris:AddItem(trail, 0.5)
-end
-
---=============================================================
--- EXPLOSÃO DE ENERGIA
---=============================================================
-local function doExplosion()
-    local pos = hrp.Position
-    RE_Request:FireServer("Explosion", {})
-    local blast = Instance.new("Part")
-    blast.Anchored = true
-    blast.CanCollide = false
-    blast.Material = Enum.Material.Neon
-    blast.Color = Color3.fromRGB(255, 180, 60)
-    blast.Shape = Enum.PartType.Ball
-    blast.Size = Vector3.new(2, 2, 2)
-    blast.CFrame = CFrame.new(pos)
-    blast.Parent = workspace
-    TweenService:Create(blast, TweenInfo.new(0.6), {
-        Size = Vector3.new(90, 90, 90), Transparency = 1
-    }):Play()
-    Debris:AddItem(blast, 0.7)
-end
-
---=============================================================
--- POUSO DE SUPERMAN (automático ao cair forte)
---=============================================================
-local lastY = 0
-addConn(RunService.Heartbeat:Connect(function()
-    local y = hrp.AssemblyLinearVelocity.Y
-    if lastY < -50 and math.abs(y) < 5 then
-        RE_Request:FireServer("Landing", {})
-        playAnim("Land", hum)
-        local shock = Instance.new("Part")
-        shock.Anchored = true
-        shock.CanCollide = false
-        shock.Material = Enum.Material.Neon
-        shock.Color = Color3.fromRGB(120, 200, 255)
-        shock.Size = Vector3.new(2, 0.2, 2)
-        shock.CFrame = CFrame.new(hrp.Position - Vector3.new(0, 2.5, 0))
-        shock.Parent = workspace
-        TweenService:Create(shock, TweenInfo.new(0.5), {
-            Size = Vector3.new(70, 0.2, 70), Transparency = 1
-        }):Play()
-        Debris:AddItem(shock, 0.6)
-
-        -- Vibração da câmera
-        local origCF = cam.CFrame
-        task.spawn(function()
-            for i = 1, 6 do
-                cam.CFrame = origCF * CFrame.new(
-                    math.random(-3,3)/100,
-                    math.random(-3,3)/100,
-                    0)
-                task.wait(0.02)
-            end
-        end)
-    end
-    lastY = y
-end))
-
---=============================================================
--- GOD MODE / NOCLIP / INFINITE JUMP
---=============================================================
-local godConn
-local function setGod(on)
-    S.GodMode = on
-    hum.MaxHealth = on and math.huge or 100
-    hum.Health = hum.MaxHealth
-    if on then
-        godConn = hum.HealthChanged:Connect(function()
-            if S.GodMode then hum.Health = hum.MaxHealth end
-        end)
-        addConn(godConn)
-    else
-        if godConn then godConn:Disconnect() godConn = nil end
-    end
-end
-
-local noclipConn
-local function setNoClip(on)
-    S.NoClip = on
-    if on then
-        noclipConn = RunService.Stepped:Connect(function()
-            if char then
-                for _, p in ipairs(char:GetDescendants()) do
-                    if p:IsA("BasePart") then p.CanCollide = false end
-                end
-            end
-        end)
-        addConn(noclipConn)
-    else
-        if noclipConn then noclipConn:Disconnect() noclipConn = nil end
-    end
-end
-
-local infConn
-local function setInfJump(on)
-    S.InfiniteJump = on
-    if on then
-        infConn = UserInputService.JumpRequest:Connect(function()
-            if S.InfiniteJump and hum.FloorMaterial ~= Enum.Material.Air then
-                hum:ChangeState(Enum.HumanoidStateType.Jumping)
-            end
-        end)
-        addConn(infConn)
-    else
-        if infConn then infConn:Disconnect() infConn = nil end
-    end
-end
-
---=============================================================
--- MONTAGEM DO MENU
---=============================================================
-local BLUE  = Color3.fromRGB(30, 144, 255)
-local RED   = Color3.fromRGB(200, 40, 40)
-local GOLD  = Color3.fromRGB(255, 180, 60)
-local GREEN = Color3.fromRGB(80, 220, 120)
-
--- VOO
-makeCategory("VOO", BLUE)
-makeToggle("✈ Voar", BLUE, function() return S.Fly end, function(v)
-    if v then startFly() else stopFly() end
-end)
-makeSlider("Velocidade de Voo", BLUE, 20, 300, function() return S.FlySpeed end, function(v) S.FlySpeed = v end)
-makeSlider("Multiplicador Boost", BLUE, 1, 5, function() return S.FlyBoost end, function(v) S.FlyBoost = v end)
-
--- PODERES
-makeCategory("PODERES", RED)
-makeToggle("👁 Heat Vision", RED, function() return S.HeatVision end, function(v)
-    if v then startHV() else stopHV() end
-end)
-makeToggle("🔥 Aura de Energia", RED, function() return S.Aura end, function(v)
-    if v then startAura() else stopAura() end
-end)
-makeToggle("💨 Super Velocidade", BLUE, function() return S.SuperSpeed end, setSpeed)
-makeAction("⚡ Super Pulo", GOLD, doSuperJump)
-makeAction("🥊 Soco Poderoso", RED, doPunch)
-makeAction("💥 Dash Supersônico", GOLD, doDash)
-makeAction("🌋 Explosão de Energia", RED, doExplosion)
-
--- UTILIDADES
-makeCategory("UTILIDADES", GREEN)
-makeToggle("🛡 God Mode", GOLD, function() return S.GodMode end, setGod)
-makeToggle("👻 NoClip", BLUE, function() return S.NoClip end, setNoClip)
-makeToggle("🦘 Infinite Jump", BLUE, function() return S.InfiniteJump end, setInfJump)
-makeSlider("FOV", BLUE, 70, 120, function() return S.FOV end, function(v)
-    S.FOV = v
-    cam.FieldOfView = v
-end)
-
--- Rodapé
-local footer = Instance.new("TextLabel")
-footer.Size = UDim2.new(1, 0, 0, 36)
-footer.BackgroundTransparency = 1
-footer.Text = "F=Voo | G=HeatVision | H=Aura | Q=Dash | Z=Explosão"
-footer.TextColor3 = Color3.fromRGB(120, 140, 180)
-footer.Font = Enum.Font.Gotham
-footer.TextSize = 10
-footer.TextWrapped = true
-footer.Parent = scroll
-
---=============================================================
--- ATALHOS
---=============================================================
-UserInputService.InputBegan:Connect(function(i, gp)
-    if gp then return end
-    if i.KeyCode == Enum.KeyCode.F then
-        if S.Fly then stopFly() else startFly() end
-    elseif i.KeyCode == Enum.KeyCode.G then
-        if S.HeatVision then stopHV() else startHV() end
-    elseif i.KeyCode == Enum.KeyCode.H then
-        if S.Aura then stopAura() else startAura() end
-    elseif i.KeyCode == Enum.KeyCode.Q then doDash()
-    elseif i.KeyCode == Enum.KeyCode.Z then doExplosion()
-    elseif i.KeyCode == Enum.KeyCode.X then doSuperJump()
-    elseif i.KeyCode == Enum.KeyCode.C then doPunch()
-    elseif i.KeyCode == Enum.KeyCode.RightShift then setMin(not minimized)
-    end
-end)
-
---=============================================================
--- RESPAWN HANDLER
---=============================================================
-plr.CharacterAdded:Connect(function(newChar)
-    for _, c in ipairs(conns) do c:Disconnect() end
-    conns = {}
-    char = newChar
-    hrp = newChar:WaitForChild("HumanoidRootPart")
-    hum = newChar:WaitForChild("Humanoid")
-    S.Fly = false S.HeatVision = false S.Aura = false
-    S.SuperSpeed = false S.GodMode = false S.NoClip = false S.InfiniteJump = false
-    flyBV, flyBG, flyPart = nil, nil, nil
-    auraEmitter = nil
-end)
-
---=============================================================
--- NOTIFICAÇÃO DE CARREGAMENTO
---=============================================================
-local notif = Instance.new("TextLabel")
-notif.Size = UDim2.new(0, 320, 0, 44)
-notif.Position = UDim2.new(0.5, -160, 0, 30)
-notif.BackgroundColor3 = Color3.fromRGB(18, 24, 44)
-notif.Text = "⚡ Superman System carregado!"
-notif.TextColor3 = Color3.fromRGB(230, 240, 255)
-notif.Font = Enum.Font.GothamBold
-notif.TextSize = 14
-notif.BorderSizePixel = 0
-notif.Parent = gui
-local ncc = Instance.new("UICorner") ncc.CornerRadius = UDim.new(0, 10) ncc.Parent = notif
-local ncs = Instance.new("UIStroke") ncs.Color = RED ncs.Thickness = 2 ncs.Parent = notif
-task.delay(2.5, function()
-    TweenService:Create(notif, TweenInfo.new(0.5), {
-        BackgroundTransparency = 1, TextTransparency = 1
-    }):Play()
-    task.wait(0.6)
-    notif:Destroy()
-end)
