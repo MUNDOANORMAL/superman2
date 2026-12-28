@@ -711,3 +711,311 @@ plr.CharacterAdded:Connect(function(newChar)
     auraEmitter, auraLight = nil, nil
     hvActive = false
 end)
+--=============================================================
+-- MODO ORELHA + ANIMAÇÕES DE VOO
+-- Cole no FINAL do Superman Mod Menu v3
+-- T = virar cachorro | B = latir | C = sentar | Shift = correr
+--=============================================================
+do
+local Players    = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS        = game:GetService("UserInputService")
+local plr        = Players.LocalPlayer
+
+-- roda de novo sem duplicar
+if _G.OrelhaLimpar then _G.OrelhaLimpar() end
+
+local conns = {}
+local dogOn, sitting = false, false
+local dog, parts = nil, {}
+local decals = {}
+local oldSpeed, oldCam
+local fase, latidoAte = 0, 0
+local botao
+
+local function getChar()
+    local c = plr.Character
+    if not c then return end
+    return c, c:FindFirstChild("HumanoidRootPart"), c:FindFirstChildOfClass("Humanoid")
+end
+
+--================= CACHORRO =================
+local CARAMELO = Color3.fromRGB(196, 132, 68)
+local CLARO    = Color3.fromRGB(235, 205, 160)
+local ESCURO   = Color3.fromRGB(110, 70, 40)
+local PRETO    = Color3.fromRGB(25, 20, 20)
+
+local function peca(nome, size, color, shape)
+    local p = Instance.new("Part")
+    p.Name = nome
+    p.Size = size
+    p.Color = color
+    p.Material = Enum.Material.SmoothPlastic
+    if shape then p.Shape = shape end
+    p.Anchored = true
+    p.CanCollide = false
+    p.CanQuery = false
+    p.CanTouch = false
+    p.Parent = dog
+    parts[nome] = p
+end
+
+local function criarCachorro()
+    dog = Instance.new("Model")
+    dog.Name = "Orelha"
+    dog.Parent = workspace
+    local V, Ball = Vector3.new, Enum.PartType.Ball
+    peca("corpo",   V(1.6, 1.4, 2.8), CARAMELO)
+    peca("peito",   V(1.4, 0.9, 0.3), CLARO)
+    peca("cabeca",  V(1.4, 1.3, 1.3), CARAMELO)
+    peca("focinho", V(0.8, 0.6, 0.7), CLARO)
+    peca("nariz",   V(0.35, 0.35, 0.35), PRETO, Ball)
+    peca("olhoE",   V(0.22, 0.22, 0.22), PRETO, Ball)
+    peca("olhoD",   V(0.22, 0.22, 0.22), PRETO, Ball)
+    peca("orelhaE", V(0.25, 1.1, 0.7), ESCURO)
+    peca("orelhaD", V(0.25, 1.1, 0.7), ESCURO)
+    peca("lingua",  V(0.35, 0.1, 0.45), Color3.fromRGB(240, 110, 130))
+    peca("rabo",    V(0.3, 0.3, 1.3), ESCURO)
+    for _, n in ipairs({"pFE", "pFD", "pTE", "pTD"}) do
+        peca(n, V(0.45, 1.3, 0.45), CARAMELO)
+    end
+
+    local bb = Instance.new("BillboardGui")
+    bb.Name = "latido"
+    bb.Size = UDim2.new(0, 120, 0, 40)
+    bb.StudsOffset = Vector3.new(0, 1.8, 0)
+    bb.AlwaysOnTop = true
+    bb.Enabled = false
+    local t = Instance.new("TextLabel")
+    t.Size = UDim2.new(1, 0, 1, 0)
+    t.BackgroundTransparency = 1
+    t.Text = "AU AU! 🐶"
+    t.Font = Enum.Font.GothamBlack
+    t.TextSize = 22
+    t.TextColor3 = Color3.new(1, 1, 1)
+    t.TextStrokeTransparency = 0
+    t.Parent = bb
+    bb.Parent = parts.cabeca
+end
+
+local CF, ANG = CFrame.new, CFrame.Angles
+
+local function animarCachorro(dt)
+    local c, hrp, hum = getChar()
+    if not (c and hrp and hum and dog) then return end
+
+    local vel = hrp.AssemblyLinearVelocity
+    local spd = Vector3.new(vel.X, 0, vel.Z).Magnitude
+    local andando = spd > 1
+    if andando then sitting = false end
+    fase = fase + dt * (andando and math.clamp(spd * 0.6, 6, 18) or 3)
+
+    local correr = UIS:IsKeyDown(Enum.KeyCode.LeftShift)
+    hum.WalkSpeed = correr and 34 or 18
+
+    -- altura do chão em relação ao HumanoidRootPart
+    local chao = hrp.Size.Y / 2 + hum.HipHeight
+    if hum.RigType == Enum.HumanoidRigType.R6 then chao = 3 + hum.HipHeight end
+
+    local pulinho = andando and math.abs(math.sin(fase)) * 0.18 or math.sin(fase) * 0.04
+    local base = hrp.CFrame * CF(0, -chao, 0)
+
+    local inclina = sitting and math.rad(30) or 0
+    local tronco = base * CF(0, (sitting and 1.35 or 1.75) + pulinho, 0) * ANG(inclina, 0, 0)
+
+    parts.corpo.CFrame = tronco
+    parts.peito.CFrame = tronco * CF(0, -0.2, -1.45)
+
+    local balanco = andando and math.sin(fase) * 0.08 or math.sin(fase * 0.5) * 0.12
+    local cab = tronco * CF(0, 0.9, -1.55) * ANG(-inclina, 0, balanco)
+    if os.clock() < latidoAte then
+        cab = cab * ANG(math.rad(18) * math.abs(math.sin(os.clock() * 18)), 0, 0)
+    end
+    parts.cabeca.CFrame  = cab
+    parts.focinho.CFrame = cab * CF(0, -0.22, -0.95)
+    parts.nariz.CFrame   = cab * CF(0, -0.05, -1.35)
+    parts.olhoE.CFrame   = cab * CF(-0.32, 0.22, -0.66)
+    parts.olhoD.CFrame   = cab * CF(0.32, 0.22, -0.66)
+    parts.lingua.CFrame  = cab * CF(0, -0.58, -1.1) * ANG(math.rad(-20), 0, 0)
+
+    -- orelhas balançando
+    local flap = andando and math.abs(math.sin(fase)) * 0.6 or math.abs(math.sin(fase)) * 0.08
+    parts.orelhaE.CFrame = cab * CF(-0.75, 0.6, 0) * ANG(0, 0, -0.2 - flap) * CF(0, -0.45, 0)
+    parts.orelhaD.CFrame = cab * CF(0.75, 0.6, 0) * ANG(0, 0, 0.2 + flap) * CF(0, -0.45, 0)
+
+    -- rabo abanando
+    local abana = math.sin(os.clock() * (andando and 14 or 9)) * 0.6
+    parts.rabo.CFrame = tronco * CF(0, 0.45, 1.35) * ANG(0, abana, 0) * ANG(math.rad(-40), 0, 0) * CF(0, 0, 0.6)
+
+    -- patas (diagonais juntas)
+    local passo = andando and math.sin(fase) * (correr and 0.9 or 0.6) or 0
+    local function pata(nome, x, z, ang)
+        local quadril = tronco * CF(x, -0.45, z)
+        parts[nome].CFrame = quadril * ANG(-inclina + ang, 0, 0) * CF(0, -0.65, 0)
+    end
+    pata("pFE", -0.55, -1.05, passo)
+    pata("pFD",  0.55, -1.05, -passo)
+    pata("pTE", -0.55,  1.05, sitting and math.rad(85) or -passo)
+    pata("pTD",  0.55,  1.05, sitting and math.rad(85) or passo)
+
+    parts.cabeca.latido.Enabled = os.clock() < latidoAte
+end
+
+local function esconderPersonagem()
+    local c = plr.Character
+    if not c then return end
+    for _, d in ipairs(c:GetDescendants()) do
+        if d:IsA("BasePart") then
+            d.LocalTransparencyModifier = 1
+        elseif d:IsA("Decal") then
+            if decals[d] == nil then decals[d] = d.Transparency end
+            d.Transparency = 1
+        end
+    end
+end
+
+local function atualizarBotao()
+    if botao then
+        botao.Text = dogOn and "🐶 Modo Orelha: LIGADO" or "🐶 Modo Orelha: DESLIGADO"
+    end
+end
+
+local function desligar()
+    if not dogOn then return end
+    dogOn, sitting = false, false
+    RunService:UnbindFromRenderStep("ModoOrelha")
+    if dog then dog:Destroy() dog = nil end
+    parts = {}
+    local c, _, hum = getChar()
+    if c then
+        for _, d in ipairs(c:GetDescendants()) do
+            if d:IsA("BasePart") then d.LocalTransparencyModifier = 0 end
+        end
+    end
+    for d, t in pairs(decals) do d.Transparency = t end
+    decals = {}
+    if hum then
+        hum.WalkSpeed = oldSpeed or 16
+        hum.CameraOffset = oldCam or Vector3.new()
+    end
+    atualizarBotao()
+end
+
+local function ligar()
+    local c, hrp, hum = getChar()
+    if dogOn or not (c and hrp and hum) then return end
+    -- não vira cachorro voando
+    if hrp:FindFirstChildOfClass("BodyVelocity") then
+        warn("Desligue o voo (F) antes de virar o Orelha")
+        return
+    end
+    dogOn = true
+    oldSpeed, oldCam = hum.WalkSpeed, hum.CameraOffset
+    hum.CameraOffset = Vector3.new(0, -1.5, 0)
+    criarCachorro()
+    RunService:BindToRenderStep("ModoOrelha", Enum.RenderPriority.Last.Value, function(dt)
+        local _, raiz = getChar()
+        if raiz and raiz:FindFirstChildOfClass("BodyVelocity") then
+            desligar() -- ligou o voo, volta a ser humano
+            return
+        end
+        esconderPersonagem()
+        animarCachorro(dt)
+    end)
+    atualizarBotao()
+end
+
+local function alternar()
+    if dogOn then desligar() else ligar() end
+end
+
+--================= ANIMAÇÕES DE VOO =================
+-- feitas por código: não dependem de ID de animação
+local function junta(m, x, y, z)
+    -- gira em torno dos eixos do corpo (serve para R6 e R15)
+    local r = m.C0 - m.C0.Position
+    local alvo = r:Inverse() * ANG(math.rad(x), math.rad(y), math.rad(z)) * r
+    m.Transform = m.Transform:Lerp(alvo, 0.6)
+end
+
+local suave = {}
+table.insert(conns, RunService.Stepped:Connect(function()
+    local c, hrp = getChar()
+    if not (c and hrp) or dogOn then return end
+    local bv = hrp:FindFirstChildOfClass("BodyVelocity")
+    if not bv then suave = {} return end
+
+    local v = bv.Velocity.Magnitude
+    local rapido = UIS:IsKeyDown(Enum.KeyCode.LeftShift) and v > 1
+    local t = os.clock()
+    local onda = math.sin(t * 2.5) * 4
+
+    -- {x, y, z} em graus
+    local pose
+    if rapido then
+        pose = {Root = {-75,0,0}, Neck = {55,0,0},
+                RS = {175,0,0}, LS = {-10,0,-8}, RH = {0,0,2}, LH = {-4,0,-2}}
+    elseif v > 1 then
+        pose = {Root = {-40,0,0}, Neck = {30,0,0},
+                RS = {150,0,0}, LS = {20,0,-15}, RH = {-5,0,3}, LH = {-20,0,-3}}
+    else
+        pose = {Root = {onda * 0.5,0,0}, Neck = {0,0,0},
+                RS = {0,0,18 + onda}, LS = {0,0,-18 - onda}, RH = {12,0,2}, LH = {-6,0,-2}}
+    end
+
+    local nomes = {
+        Root = "Root", RootJoint = "Root", Neck = "Neck",
+        ["Right Shoulder"] = "RS", RightShoulder = "RS",
+        ["Left Shoulder"] = "LS", LeftShoulder = "LS",
+        ["Right Hip"] = "RH", RightHip = "RH",
+        ["Left Hip"] = "LH", LeftHip = "LH",
+    }
+    for _, m in ipairs(c:GetDescendants()) do
+        if m:IsA("Motor6D") and nomes[m.Name] then
+            local alvo = pose[nomes[m.Name]]
+            local atual = suave[m] or Vector3.new()
+            atual = atual:Lerp(Vector3.new(alvo[1], alvo[2], alvo[3]), 0.15)
+            suave[m] = atual
+            junta(m, atual.X, atual.Y, atual.Z)
+        end
+    end
+end))
+
+--================= TECLAS / BOTÃO =================
+table.insert(conns, UIS.InputBegan:Connect(function(i, gp)
+    if gp then return end
+    if i.KeyCode == Enum.KeyCode.T then
+        alternar()
+    elseif dogOn and i.KeyCode == Enum.KeyCode.B then
+        latidoAte = os.clock() + 1
+    elseif dogOn and i.KeyCode == Enum.KeyCode.C then
+        sitting = not sitting
+    end
+end))
+
+table.insert(conns, plr.CharacterAdded:Connect(desligar))
+
+local menu = plr.PlayerGui:FindFirstChild("SupermanMenu_v3")
+local lista = menu and menu:FindFirstChildWhichIsA("ScrollingFrame", true)
+if lista then
+    botao = Instance.new("TextButton")
+    botao.Size = UDim2.new(1, 0, 0, 48)
+    botao.BackgroundColor3 = CARAMELO
+    botao.TextColor3 = Color3.new(1, 1, 1)
+    botao.Font = Enum.Font.GothamBold
+    botao.TextSize = 14
+    botao.BorderSizePixel = 0
+    botao.ZIndex = 8
+    botao.LayoutOrder = -1 -- aparece no topo
+    botao.Parent = lista
+    Instance.new("UICorner", botao).CornerRadius = UDim.new(0, 10)
+    botao.MouseButton1Click:Connect(alternar)
+    atualizarBotao()
+end
+
+_G.OrelhaLimpar = function()
+    desligar()
+    for _, cn in ipairs(conns) do cn:Disconnect() end
+    if botao then botao:Destroy() end
+end
+end
